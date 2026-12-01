@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import {
-  ArrowDownRight, ArrowRight, ArrowUpRight, Bike, CalendarDays, Check,
-  CheckCircle2, ChevronRight, Clock3, Gauge, Menu, MessageCircle,
-  ShieldCheck, Sparkles, Wrench, X, Zap
+  ArrowDownRight, ArrowRight, ArrowUpRight, Bike, Check,
+  CheckCircle2, ChevronRight, Gauge, Menu, ShieldCheck, Sparkles, Wrench, X, Zap
 } from "lucide-react";
 
 type Role = "Owner" | "Mechanic" | "Customer";
