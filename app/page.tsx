@@ -1,306 +1,289 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowUpRight, Bike, Bot, CalendarDays, CheckCircle2,
-  ClipboardList, Clock3, Gauge, Menu, MessageCircle, Package,
-  Phone, ShieldCheck, Sparkles, Users, Wrench, X
+  Activity, ArrowRight, ArrowUpRight, Bike, CalendarDays, CheckCircle2,
+  ClipboardList, Clock3, Gauge, Menu, MessageCircle, Package, Phone,
+  ShieldCheck, Sparkles, Users, Wrench, X, Zap, CircleCheck
 } from "lucide-react";
 
 type Role = "Owner" | "Mechanic" | "Customer";
-type BookingStatus = "New" | "In progress" | "Completed";
+type Status = "New" | "In progress" | "Completed";
 type Booking = {
   id: string;
   customerName: string;
   phone: string;
   bikeModel: string;
   service: string;
+  note: string;
   createdAt: string;
-  status: BookingStatus;
+  status: Status;
 };
 
-const roleDetails: Record<Role, { title: string; description: string }> = {
-  Owner: { title: "Owner Command Center", description: "Garage operations, team workload and business overview." },
-  Mechanic: { title: "Mechanic Workspace", description: "Assigned jobs, service progress and daily work queue." },
-  Customer: { title: "Customer Service Desk", description: "Request a booking and keep track of your bike service." }
+const STORAGE_KEY = "jmd-garage-bookings-v2";
+
+const services = [
+  { number: "01", title: "Periodic servicing", description: "Routine maintenance, oil checks and a complete bike health inspection.", icon: Gauge },
+  { number: "02", title: "Engine & performance", description: "Engine diagnosis, repair support and performance-related inspection.", icon: Wrench },
+  { number: "03", title: "Brakes, tyres & safety", description: "Brake checks, tyre work and essential road-safety inspection.", icon: ShieldCheck },
+  { number: "04", title: "Electrical & battery", description: "Battery, lights, wiring and electrical issue diagnosis.", icon: Zap },
+];
+
+const roleCopy: Record<Role, { title: string; subtitle: string }> = {
+  Owner: { title: "Owner command", subtitle: "See the workshop queue and update job progress on this device." },
+  Mechanic: { title: "Mechanic desk", subtitle: "Review incoming jobs and move each service through its status." },
+  Customer: { title: "Customer desk", subtitle: "Create a service request and keep its reference number." },
 };
-
-const metrics = [
-  { label: "Today's service target", value: "20+", note: "Daily workshop goal", icon: Bike },
-  { label: "Service bays", value: "04+", note: "Workshop capacity", icon: Gauge },
-  { label: "Team workspace", value: "04+", note: "Mechanic-ready design", icon: Users },
-  { label: "AI operations", value: "Ready to build", note: "Automation foundation", icon: Bot }
-];
-
-const modules = [
-  { name: "Bookings & Enquiries", detail: "Capture customer requests and service slots", icon: CalendarDays, tag: "Core" },
-  { name: "Workshop Jobs", detail: "Track bike intake, assigned mechanic and status", icon: Wrench, tag: "Core" },
-  { name: "Customer Records", detail: "Maintain customer and vehicle service history", icon: Users, tag: "Core" },
-  { name: "Billing & Estimates", detail: "Prepare transparent job estimates and invoices", icon: ClipboardList, tag: "Planned" },
-  { name: "Parts & Inventory", detail: "Monitor stock levels and parts usage", icon: Package, tag: "Planned" },
-  { name: "AI Garage Assistant", detail: "Assist with enquiries, summaries and operations", icon: Sparkles, tag: "Planned" }
-];
 
 export default function Home() {
   const [role, setRole] = useState<Role>("Owner");
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [ready, setReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [bookingOpen, setBookingOpen] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [filter, setFilter] = useState<"All" | Status>("All");
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [bikeModel, setBikeModel] = useState("");
-  const [service, setService] = useState("General servicing");
-  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [service, setService] = useState("Periodic servicing");
+  const [note, setNote] = useState("");
+  const [savedId, setSavedId] = useState("");
 
-  const current = roleDetails[role];
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Booking[];
+        if (Array.isArray(parsed)) setBookings(parsed);
+      }
+    } catch {
+      setBookings([]);
+    }
+    setReady(true);
+  }, []);
 
-  function submitBooking(event: React.FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+    } catch {
+      // Storage can be disabled or full; the current page session still works.
+    }
+  }, [bookings, ready]);
+
+  const visibleBookings = useMemo(
+    () => bookings.filter((item) => filter === "All" || item.status === filter),
+    [bookings, filter]
+  );
+
+  const counts = useMemo(() => ({
+    total: bookings.length,
+    new: bookings.filter((item) => item.status === "New").length,
+    active: bookings.filter((item) => item.status === "In progress").length,
+    completed: bookings.filter((item) => item.status === "Completed").length,
+  }), [bookings]);
+
+  function createBooking(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const booking: Booking = {
-      id: `JMD-${Date.now().toString().slice(-6)}`,
+      id: "JMD-" + Date.now().toString().slice(-7),
       customerName: customerName.trim(),
       phone: phone.trim(),
       bikeModel: bikeModel.trim(),
       service,
+      note: note.trim(),
       createdAt: new Date().toLocaleString("en-IN"),
-      status: "New"
+      status: "New",
     };
-    setBookings((currentBookings) => [booking, ...currentBookings]);
-    setSubmitted(true);
+    setBookings((current) => [booking, ...current]);
+    setSavedId(booking.id);
+    setCustomerName("");
+    setPhone("");
+    setBikeModel("");
+    setNote("");
   }
 
-  function updateBookingStatus(id: string, status: BookingStatus) {
-    setBookings((currentBookings) =>
-      currentBookings.map((booking) => booking.id === id ? { ...booking, status } : booking)
-    );
+  function updateStatus(id: string, status: Status) {
+    setBookings((current) => current.map((item) => item.id === id ? { ...item, status } : item));
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setSavedId("");
   }
 
   return (
-    <main className="min-h-screen grid-pattern">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#080b12]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-400/10 text-amber-300">
-              <Wrench size={22} />
-            </div>
-            <div>
-              <p className="text-sm font-black tracking-[.12em] text-white">JAI MATA DI</p>
-              <p className="text-[10px] font-semibold tracking-[.24em] text-slate-400">AUTO GARAGE OS</p>
-            </div>
-          </div>
-          <div className="hidden items-center gap-2 rounded-full border border-cyan-300/20 bg-cyan-300/5 px-3 py-2 text-xs text-cyan-200 sm:flex">
-            <span className="h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_12px_#67e8f9]" />
-            FOUNDATION ONLINE
-          </div>
-          <button onClick={() => setMenuOpen(!menuOpen)} className="rounded-xl border border-white/10 p-2 text-slate-300 md:hidden" aria-label="Toggle menu">
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-          <nav className="hidden items-center gap-6 text-sm text-slate-400 md:flex">
-            <a href="#overview" className="hover:text-white">Overview</a>
-            <a href="#modules" className="hover:text-white">Modules</a>
-            <a href="#workspace" className="hover:text-white">Workspace</a>
-            <button onClick={() => setBookingOpen(true)} className="rounded-xl bg-amber-400 px-4 py-2.5 font-bold text-slate-950 transition hover:bg-amber-300">New booking</button>
+    <main className="min-h-screen overflow-hidden bg-[#080a0d] text-white">
+      <div className="topline"><span className="topline-dot" /> MOTORCYCLE CARE · WORKSHOP OPERATIONS</div>
+      <header className="site-header">
+        <div className="header-inner">
+          <a href="#home" className="brand" aria-label="Jai Mata Di Auto Garage home">
+            <span className="brand-mark"><Wrench size={21} strokeWidth={2.2} /></span>
+            <span><strong>JAI MATA DI</strong><small>AUTO GARAGE</small></span>
+          </a>
+          <nav className={menuOpen ? "main-nav nav-open" : "main-nav"}>
+            <a href="#services" onClick={() => setMenuOpen(false)}>Services</a>
+            <a href="#process" onClick={() => setMenuOpen(false)}>How it works</a>
+            <a href="#workspace" onClick={() => setMenuOpen(false)}>Garage OS</a>
+            <button className="nav-cta" onClick={() => { setFormOpen(true); setMenuOpen(false); }}>Book a service <ArrowUpRight size={16} /></button>
           </nav>
+          <button className="mobile-menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle navigation">
+            {menuOpen ? <X /> : <Menu />}
+          </button>
         </div>
-        {menuOpen && <nav className="flex flex-col gap-4 border-t border-white/10 px-5 py-4 text-sm text-slate-300 md:hidden">
-          <a href="#overview" onClick={() => setMenuOpen(false)}>Overview</a>
-          <a href="#modules" onClick={() => setMenuOpen(false)}>Modules</a>
-          <a href="#workspace" onClick={() => setMenuOpen(false)}>Workspace</a>
-          <button onClick={() => { setBookingOpen(true); setMenuOpen(false); }} className="rounded-xl bg-amber-400 px-4 py-3 font-bold text-slate-950">New booking</button>
-        </nav>}
       </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-        <section id="overview" className="relative overflow-hidden rounded-[2rem] border border-cyan-300/15 bg-gradient-to-br from-[#142235] via-[#101827] to-[#11131b] p-6 shadow-glow sm:p-10 lg:p-12">
-          <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full border border-cyan-200/10" />
-          <div className="absolute -right-5 -top-10 h-52 w-52 rounded-full border border-cyan-200/10" />
-          <div className="relative max-w-3xl">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1.5 text-xs font-semibold text-amber-200">
-              <Sparkles size={14} /> SMART WORKSHOP MANAGEMENT
-            </div>
-            <h1 className="text-4xl font-black leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-              Your garage.<br /><span className="bg-gradient-to-r from-cyan-200 to-amber-300 bg-clip-text text-transparent">One command center.</span>
-            </h1>
-            <p className="mt-5 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
-              A unified workspace for owners, mechanics and customers — designed to organize motorcycle servicing and prepare the garage for AI-powered operations.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <a href="#workspace" className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-300 px-5 py-3 font-bold text-slate-950 transition hover:bg-cyan-200">Open workspace <ArrowUpRight size={17} /></a>
-              <button onClick={() => setBookingOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-3 font-semibold text-white transition hover:bg-white/10"><CalendarDays size={17} /> Request service</button>
-            </div>
+      <section id="home" className="hero-shell">
+        <div className="hero-copy">
+          <div className="eyebrow"><span className="eyebrow-line" /> BUILT AROUND YOUR RIDE</div>
+          <h1>Every ride<br />deserves <em>care.</em></h1>
+          <p className="hero-description">Reliable motorcycle servicing, clear communication and a smarter workshop experience — all under one roof.</p>
+          <div className="hero-actions">
+            <button className="button-primary" onClick={() => setFormOpen(true)}>Request a service <ArrowRight size={18} /></button>
+            <a className="button-quiet" href="#services">Explore services <span>↘</span></a>
           </div>
-        </section>
+          <div className="hero-proof">
+            <div className="proof-item"><strong>4+</strong><span>Workshop bays<br />planned capacity</span></div>
+            <div className="proof-divider" />
+            <div className="proof-item"><strong>20+</strong><span>Daily service<br />target</span></div>
+            <div className="proof-divider" />
+            <div className="proof-item"><strong>360°</strong><span>Bike care<br />approach</span></div>
+          </div>
+        </div>
+        <div className="hero-art" aria-label="Abstract motorcycle workshop illustration">
+          <div className="art-orbit orbit-one" />
+          <div className="art-orbit orbit-two" />
+          <div className="art-glow" />
+          <div className="art-label label-top"><span className="live-dot" /> WORKSHOP EXPERIENCE</div>
+          <div className="bike-illustration">
+            <div className="bike-wheel wheel-back"><span /></div>
+            <div className="bike-wheel wheel-front"><span /></div>
+            <div className="bike-frame frame-main" />
+            <div className="bike-frame frame-seat" />
+            <div className="bike-frame frame-fork" />
+            <div className="bike-frame frame-tank" />
+            <div className="bike-frame frame-engine" />
+            <div className="bike-frame frame-handle" />
+            <div className="bike-frame frame-tail" />
+            <div className="bike-light" />
+          </div>
+          <div className="art-label label-bottom"><span className="label-icon"><Wrench size={14} /></span> CARE THAT KEEPS YOU MOVING</div>
+          <div className="art-index">JMD / 01</div>
+        </div>
+      </section>
 
-        <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {metrics.map((item) => {
+      <section className="trust-strip">
+        <div><span className="strip-icon"><ShieldCheck size={18} /></span><span><b>Safety-first checks</b><small>Careful inspection workflow</small></span></div>
+        <div><span className="strip-icon"><ClipboardList size={18} /></span><span><b>Clear service requests</b><small>Know what your bike needs</small></span></div>
+        <div><span className="strip-icon"><MessageCircle size={18} /></span><span><b>Customer-focused</b><small>Simple service communication</small></span></div>
+      </section>
+
+      <section id="services" className="section services-section">
+        <div className="section-heading">
+          <div><div className="eyebrow"><span className="eyebrow-line" /> WHAT WE WORK ON</div><h2>Care for every<br /><em>kilometre.</em></h2></div>
+          <p>From routine maintenance to specific mechanical concerns, start with a service request. The garage can confirm inspection details and pricing before work begins.</p>
+        </div>
+        <div className="service-grid">
+          {services.map((item) => {
             const Icon = item.icon;
-            return <article key={item.label} className="panel rounded-2xl p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">{item.label}</span>
-                <Icon size={19} className="text-cyan-300" />
-              </div>
-              <p className="mt-4 text-2xl font-black text-white">{item.value}</p>
-              <p className="mt-1 text-xs text-slate-500">{item.note}</p>
+            return <article className="service-card" key={item.number}>
+              <div className="service-card-top"><span>{item.number} / SERVICE</span><Icon size={21} /></div>
+              <h3>{item.title}</h3>
+              <p>{item.description}</p>
+              <button onClick={() => { setService(item.title); setFormOpen(true); }}>Request this service <ArrowUpRight size={15} /></button>
             </article>;
           })}
-        </section>
+        </div>
+      </section>
 
-        <section id="workspace" className="mt-12">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-bold tracking-[.2em] text-cyan-300">ROLE-BASED ACCESS FOUNDATION</p>
-              <h2 className="mt-2 text-2xl font-bold sm:text-3xl">Choose your workspace</h2>
-              <p className="mt-2 text-sm text-slate-400">Interactive session preview — authentication and shared storage are not connected yet.</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {(["Owner", "Mechanic", "Customer"] as Role[]).map((item) =>
-                <button key={item} onClick={() => setRole(item)} className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${role === item ? "border-cyan-300/50 bg-cyan-300/10 text-cyan-200" : "border-white/10 bg-white/[.03] text-slate-400 hover:text-white"}`}>{item}</button>
-              )}
-            </div>
+      <section id="process" className="process-section">
+        <div className="section process-inner">
+          <div className="process-intro"><div className="eyebrow"><span className="eyebrow-line" /> SIMPLE FROM START TO FINISH</div><h2>Three steps.<br /><em>One smoother ride.</em></h2><p>A straightforward service journey, with clear updates at every stage.</p></div>
+          <div className="process-steps">
+            <div className="process-step"><span>01</span><div><h3>Send a request</h3><p>Share your bike model, contact number and the service you need.</p></div></div>
+            <div className="process-step"><span>02</span><div><h3>Inspection & estimate</h3><p>The workshop reviews the issue and confirms the work and estimate with you.</p></div></div>
+            <div className="process-step"><span>03</span><div><h3>Service progress</h3><p>Track the job reference and status in the garage workspace on this device.</p></div></div>
           </div>
+        </div>
+      </section>
 
-          <div className="panel mt-5 rounded-3xl p-5 sm:p-7">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-300/10 text-cyan-200">
-                  {role === "Owner" ? <ShieldCheck /> : role === "Mechanic" ? <Wrench /> : <Bike />}
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold">{current.title}</h3>
-                  <p className="mt-1 text-sm text-slate-400">{current.description}</p>
-                </div>
-              </div>
-              <span className="w-fit rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1.5 text-xs text-amber-200">Preview mode</span>
-            </div>
-            <div className="mt-6 grid gap-3 md:grid-cols-3">
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                <div className="flex items-center gap-2 text-sm font-semibold"><Activity size={16} className="text-cyan-300" /> Operations</div>
-                <p className="mt-2 text-xs leading-5 text-slate-400">Service workflow and daily activity panel will be connected in the next implementation phase.</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                <div className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={16} className="text-amber-300" /> Work queue</div>
-                <p className="mt-2 text-xs leading-5 text-slate-400">Live bookings, job assignments and status updates are not connected yet.</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                <div className="flex items-center gap-2 text-sm font-semibold"><MessageCircle size={16} className="text-emerald-300" /> Customer contact</div>
-                <p className="mt-2 text-xs leading-5 text-slate-400">Phone and WhatsApp workflows will require verified contact and messaging integrations.</p>
-              </div>
-            </div>
+      <section id="workspace" className="section workspace-section">
+        <div className="workspace-heading">
+          <div><div className="eyebrow"><span className="eyebrow-line" /> JMD WORKSHOP SYSTEM</div><h2>One garage.<br /><em>Three workspaces.</em></h2></div>
+          <p>A focused operations desk for the owner, mechanics and customers. This version stores demo requests in this browser only — it is not yet a shared multi-device system.</p>
+        </div>
+        <div className="workspace-panel">
+          <div className="workspace-sidebar">
+            <div className="sidebar-caption">SELECT WORKSPACE</div>
+            {(["Owner", "Mechanic", "Customer"] as Role[]).map((item) => (
+              <button key={item} className={role === item ? "role-button role-active" : "role-button"} onClick={() => setRole(item)}>
+                <span className="role-icon">{item === "Owner" ? <ShieldCheck size={17} /> : item === "Mechanic" ? <Wrench size={17} /> : <Bike size={17} />}</span>
+                <span>{item}<small>{item === "Owner" ? "Operations overview" : item === "Mechanic" ? "Workshop jobs" : "Service requests"}</small></span>
+                <ArrowUpRight size={15} className="role-arrow" />
+              </button>
+            ))}
+            <div className="sidebar-note"><span className="live-dot" /> LOCAL DEMO MODE</div>
           </div>
-        </section>
-
-        <section id="work-queue" className="mt-8">
-          <div className="panel rounded-3xl p-5 sm:p-7">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div>
-                <p className="text-xs font-bold tracking-[.18em] text-cyan-300">LIVE SESSION WORKFLOW</p>
-                <h2 className="mt-2 text-xl font-bold">Service work queue</h2>
-                <p className="mt-1 text-xs text-slate-400">Requests created in this browser session only. Refreshing the page clears this demo queue.</p>
-              </div>
-              <span className="w-fit rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1.5 text-xs text-cyan-200">{bookings.length} requests</span>
+          <div className="workspace-main">
+            <div className="workspace-main-head">
+              <div><div className="workspace-kicker">JAI MATA DI / {role.toUpperCase()}</div><h3>{roleCopy[role].title}</h3><p>{roleCopy[role].subtitle}</p></div>
+              {role === "Customer" ? <button className="small-action" onClick={() => setFormOpen(true)}>New request <ArrowUpRight size={15} /></button> : <span className="session-pill"><span className="live-dot" /> ON THIS DEVICE</span>}
             </div>
+
             {role === "Customer" ? (
-              <div className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-4">
-                <p className="text-sm font-semibold">Customer request desk</p>
-                <p className="mt-2 text-sm text-slate-400">Use “Request service” to create a sample request. This preview does not transmit your details to the garage.</p>
-                <button onClick={() => setBookingOpen(true)} className="mt-4 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950">Create service request</button>
-              </div>
-            ) : bookings.length === 0 ? (
-              <div className="mt-5 rounded-2xl border border-dashed border-white/15 bg-black/10 p-7 text-center">
-                <ClipboardList size={28} className="mx-auto text-slate-500" />
-                <p className="mt-3 text-sm font-semibold text-slate-300">No service requests in this session</p>
-                <p className="mt-1 text-xs text-slate-500">Create a sample booking to test the workflow.</p>
-                <button onClick={() => setBookingOpen(true)} className="mt-4 rounded-xl bg-cyan-300 px-4 py-2.5 text-sm font-bold text-slate-950">Add sample booking</button>
+              <div className="customer-desk">
+                <div className="customer-desk-art"><Bike size={40} /><span>YOUR BIKE, OUR FOCUS</span></div>
+                <div><h4>Need a service?</h4><p>Send the workshop your service details to create a local request reference.</p><button className="button-primary compact" onClick={() => setFormOpen(true)}>Create service request <ArrowRight size={16} /></button></div>
               </div>
             ) : (
-              <div className="mt-5 space-y-3">
-                {bookings.map((booking) => (
-                  <article key={booking.id} className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-cyan-200">{booking.id}</span>
-                          <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${booking.status === "Completed" ? "bg-emerald-300/10 text-emerald-200" : booking.status === "In progress" ? "bg-amber-300/10 text-amber-200" : "bg-cyan-300/10 text-cyan-200"}`}>{booking.status}</span>
-                        </div>
-                        <h3 className="mt-2 font-semibold text-white">{booking.customerName} · {booking.bikeModel}</h3>
-                        <p className="mt-1 text-sm text-slate-400">{booking.service} · {booking.phone}</p>
-                        <p className="mt-1 text-[11px] text-slate-500">{booking.createdAt}</p>
-                      </div>
-                      <label className="text-xs text-slate-400">Update job status
-                        <select value={booking.status} onChange={(event) => updateBookingStatus(booking.id, event.target.value as BookingStatus)} className="mt-2 block w-full rounded-xl border border-white/10 bg-[#101827] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300">
-                          <option>New</option><option>In progress</option><option>Completed</option>
-                        </select>
-                      </label>
-                    </div>
-                  </article>
-                ))}
-              </div>
+              <>
+                {role === "Owner" && <div className="metric-grid">
+                  <div className="metric-box"><span>TOTAL REQUESTS</span><strong>{counts.total}</strong><small>Saved in this browser</small></div>
+                  <div className="metric-box"><span>NEW</span><strong>{counts.new}</strong><small>Awaiting review</small></div>
+                  <div className="metric-box"><span>IN PROGRESS</span><strong>{counts.active}</strong><small>Workshop queue</small></div>
+                  <div className="metric-box"><span>COMPLETED</span><strong>{counts.completed}</strong><small>Marked complete</small></div>
+                </div>}
+                <div className="queue-head"><div><h4>{role === "Owner" ? "Service overview" : "Assigned work queue"}</h4><span>{visibleBookings.length} displayed</span></div><div className="filter-wrap"><select value={filter} onChange={(e) => setFilter(e.target.value as "All" | Status)} aria-label="Filter bookings"><option>All</option><option>New</option><option>In progress</option><option>Completed</option></select></div></div>
+                {!ready ? <div className="empty-queue">Loading saved requests…</div> : visibleBookings.length === 0 ? (
+                  <div className="empty-queue"><ClipboardList size={28} /><strong>No requests yet</strong><span>New service requests will appear here on this device.</span><button onClick={() => setFormOpen(true)}>Add a test request <ArrowRight size={15} /></button></div>
+                ) : (
+                  <div className="booking-list">{visibleBookings.map((item) => (
+                    <article className="booking-row" key={item.id}>
+                      <div className="booking-id">{item.id}<span className={"status status-" + item.status.toLowerCase().replace(" ", "-")}>{item.status}</span></div>
+                      <div className="booking-details"><strong>{item.customerName} <span>·</span> {item.bikeModel}</strong><small>{item.service} · {item.phone}</small>{item.note && <small className="booking-note">{item.note}</small>}<small className="booking-date">{item.createdAt}</small></div>
+                      <label className="status-select-label">JOB STATUS<select value={item.status} onChange={(e) => updateStatus(item.id, e.target.value as Status)}><option>New</option><option>In progress</option><option>Completed</option></select></label>
+                    </article>
+                  ))}</div>
+                )}
+              </>
             )}
+            <div className="storage-warning"><span>i</span><p><b>Storage note:</b> Requests are saved in this browser's local storage. They are not sent to the garage, shared with other devices, or backed up to a server. Do not enter sensitive customer information in this demo.</p></div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <section id="modules" className="mt-12">
-          <div className="mb-5">
-            <p className="text-xs font-bold tracking-[.2em] text-amber-300">PLATFORM BLUEPRINT</p>
-            <h2 className="mt-2 text-2xl font-bold sm:text-3xl">Garage modules</h2>
-            <p className="mt-2 text-sm text-slate-400">Initial module map. Items marked Planned are not implemented or connected yet.</p>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {modules.map((item) => {
-              const Icon = item.icon;
-              return <article key={item.name} className="panel group rounded-2xl p-5 transition hover:-translate-y-1 hover:border-cyan-300/30">
-                <div className="flex items-start justify-between">
-                  <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-cyan-200"><Icon size={20} /></div>
-                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${item.tag === "Core" ? "bg-cyan-300/10 text-cyan-200" : "bg-white/5 text-slate-400"}`}>{item.tag}</span>
-                </div>
-                <h3 className="mt-5 font-bold">{item.name}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-400">{item.detail}</p>
-              </article>;
-            })}
-          </div>
-        </section>
+      <section className="closing-cta">
+        <div><div className="eyebrow"><span className="eyebrow-line" /> READY WHEN YOU ARE</div><h2>Let's get your bike<br /><em>back on the road.</em></h2></div>
+        <button className="button-primary" onClick={() => setFormOpen(true)}>Start a service request <ArrowRight size={18} /></button>
+      </section>
 
-        <section className="mt-12 grid gap-4 lg:grid-cols-[1.3fr_.7fr]">
-          <div className="panel rounded-3xl p-6 sm:p-8">
-            <div className="flex items-center gap-2 text-cyan-200"><Bot size={19} /><span className="text-xs font-bold tracking-[.18em]">AI AUTOMATION ROADMAP</span></div>
-            <h2 className="mt-3 text-2xl font-bold">Automation with control</h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">The foundation is designed for future AI assistance in booking triage, job summaries, estimate preparation, stock alerts and business reporting. External messages and financial actions will need approval controls.</p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              {["Booking assistant", "Job prioritization", "Estimate support", "Stock alerts", "Daily reports"].map((x) => <span key={x} className="rounded-full border border-white/10 bg-white/[.03] px-3 py-2 text-xs text-slate-300">{x}</span>)}
-            </div>
-          </div>
-          <div className="panel rounded-3xl p-6 sm:p-8">
-            <div className="flex items-center gap-2 text-amber-200"><Phone size={18} /><span className="text-xs font-bold tracking-[.18em]">CUSTOMER ENQUIRY</span></div>
-            <h3 className="mt-3 text-xl font-bold">Need a service?</h3>
-            <p className="mt-2 text-sm leading-6 text-slate-400">Open a sample service request form. This preview does not send or save the request.</p>
-            <button onClick={() => setBookingOpen(true)} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-3 font-bold text-slate-950 hover:bg-amber-300">Create service request <ArrowUpRight size={16} /></button>
-          </div>
-        </section>
+      <footer className="site-footer">
+        <a href="#home" className="brand"><span className="brand-mark"><Wrench size={20} /></span><span><strong>JAI MATA DI</strong><small>AUTO GARAGE</small></span></a>
+        <p>Motorcycle care · Workshop operations</p>
+        <a href="#home" className="back-top">BACK TO TOP ↑</a>
+      </footer>
 
-        <footer className="mt-12 flex flex-col justify-between gap-3 border-t border-white/10 py-7 text-xs text-slate-500 sm:flex-row">
-          <p>© {new Date().getFullYear()} JAI MATA DI AUTO GARAGE</p>
-          <p>Garage OS · Initial application foundation · Preview build</p>
-        </footer>
-      </div>
-
-      {bookingOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="booking-title">
-        <div className="w-full max-w-lg rounded-3xl border border-white/10 bg-[#101827] p-6 shadow-2xl sm:p-8">
-          <div className="flex items-start justify-between">
-            <div><p className="text-xs font-bold tracking-[.18em] text-cyan-300">SAMPLE FORM</p><h2 id="booking-title" className="mt-2 text-2xl font-bold">Service request</h2></div>
-            <button onClick={() => { setBookingOpen(false); setSubmitted(false); }} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Close"><X size={20} /></button>
-          </div>
-          {submitted ? <div className="py-8 text-center">
-            <CheckCircle2 size={42} className="mx-auto text-emerald-300" />
-            <h3 className="mt-4 text-xl font-bold">Form preview completed</h3>
-            <p className="mt-2 text-sm text-slate-400">No booking was sent or saved. Backend connection is not implemented.</p>
-            <button onClick={() => { setBookingOpen(false); setSubmitted(false); }} className="mt-6 rounded-xl bg-cyan-300 px-5 py-3 font-bold text-slate-950">Close</button>
-          </div> : <form onSubmit={submitBooking} className="mt-6 space-y-4">
-            <label className="block text-sm text-slate-300">Customer name<input required value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300" placeholder="Enter name" /></label>
-            <label className="block text-sm text-slate-300">Phone number<input required inputMode="tel" pattern="[0-9 +()-]{10,15}" value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300" placeholder="Enter contact number" /></label>
-            <label className="block text-sm text-slate-300">Bike model<input required value={bikeModel} onChange={(e) => setBikeModel(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300" placeholder="e.g. Hero Splendor" /></label>
-            <label className="block text-sm text-slate-300">Service required<select value={service} onChange={(e) => setService(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300"><option>General servicing</option><option>Engine repair</option><option>Brake / tyre work</option><option>Electrical issue</option><option>Other inspection</option></select></label>
-            <button type="submit" className="w-full rounded-xl bg-cyan-300 px-4 py-3 font-bold text-slate-950 hover:bg-cyan-200">Preview request</button>
-            <p className="text-center text-[11px] text-slate-500">Session demo only · No server storage · Do not enter real customer details</p>
+      {formOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) closeForm(); }}>
+        <div className="booking-modal" role="dialog" aria-modal="true" aria-labelledby="booking-title">
+          <div className="modal-head"><div><div className="eyebrow"><span className="eyebrow-line" /> SERVICE ENQUIRY</div><h2 id="booking-title">{savedId ? "Request created." : "Tell us about your bike."}</h2></div><button className="modal-close" onClick={closeForm} aria-label="Close"><X /></button></div>
+          {savedId ? <div className="success-state"><CheckCircle2 size={44} /><h3>Request reference created</h3><strong>{savedId}</strong><p>This request is saved only in this browser. It has not been sent to the garage.</p><button className="button-primary compact" onClick={closeForm}>Done <ArrowRight size={16} /></button></div> : <form className="booking-form" onSubmit={createBooking}>
+            <label>Your name<input required maxLength={70} value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Enter your name" /></label>
+            <label>Phone number<input required inputMode="tel" pattern="[0-9 +()-]{10,15}" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile number" /></label>
+            <label>Bike model<input required maxLength={70} value={bikeModel} onChange={(e) => setBikeModel(e.target.value)} placeholder="e.g. Hero Splendor" /></label>
+            <label>Service required<select value={service} onChange={(e) => setService(e.target.value)}>{services.map((item) => <option key={item.number}>{item.title}</option>)}<option>Other inspection</option></select></label>
+            <label className="full-field">Issue / extra details<textarea maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Tell us briefly what needs attention (optional)" rows={3} /></label>
+            <button className="button-primary submit-button" type="submit">Create local request <ArrowRight size={17} /></button>
+            <p className="form-disclaimer">Demo only. No WhatsApp message, phone call or server submission will happen.</p>
           </form>}
         </div>
       </div>}
