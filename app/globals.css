@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html { min-height: 100%; background: #080b12; }
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(circle at 85% 0%, rgba(34,211,238,.09), transparent 28rem),
+    radial-gradient(circle at 0% 45%, rgba(245,158,11,.06), transparent 24rem),
+    #080b12;
+  color: #f8fafc;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button, input { font: inherit; }
+
+::selection { background: rgba(34,211,238,.28); }
+
+.panel {
+  border: 1px solid rgba(148,163,184,.15);
+  background: linear-gradient(145deg, rgba(17,24,39,.94), rgba(10,15,25,.92));
+  box-shadow: 0 18px 60px rgba(0,0,0,.18);
+}
+
+.grid-pattern {
+  background-image: linear-gradient(rgba(148,163,184,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148,163,184,.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
