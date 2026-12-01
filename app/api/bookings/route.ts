@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const notes = clean(body.notes, 1000);
     const digits = phone.replace(/\D/g, "");
 
-    if (!customerName || !bikeModel || !serviceRequired || digits.length < 10 || digits.length > 15) {
+    if (!customerName || !bikeModel || !serviceRequired || !consent || digits.length < 10 || digits.length > 15) {
       return NextResponse.json(
         { ok: false, message: "Please provide a valid name, phone number, bike model and service." },
         { status: 400 }
