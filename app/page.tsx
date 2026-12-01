@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, Bike, Check,
   CheckCircle2, ChevronRight, Gauge, Menu, ShieldCheck, Sparkles, Wrench, X, Zap
 } from "lucide-react";
 
 type Role = "Owner" | "Mechanic" | "Customer";
+type BookingStatus = "New" | "In progress" | "Completed";
+type BookingRecord = { booking_code: string; customer_name: string; phone: string; bike_model: string; service_required: string; notes: string; created_at: string; status: BookingStatus };
+const STORAGE_KEY = "jmd-garage-bookings-v3";
 
 const services = [
   { number: "01", title: "Periodic servicing", detail: "Routine maintenance, oil checks and complete vehicle inspection.", icon: Gauge },
@@ -49,29 +52,61 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [bookingCode, setBookingCode] = useState("");
   const [error, setError] = useState("");
+  const [bookings, setBookings] = useState<BookingRecord[]>([]);
+  const [storageReady, setStorageReady] = useState(false);
 
-  async function submitBooking(event: React.FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as BookingRecord[];
+        if (Array.isArray(parsed)) setBookings(parsed);
+      }
+    } catch {
+      setBookings([]);
+    }
+    setStorageReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!storageReady) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+    } catch {
+      setError("Browser storage is unavailable. This request may not remain after you close the page.");
+    }
+  }, [bookings, storageReady]);
+
+  function submitBooking(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     if (!consent) {
-      setError("Please confirm that you agree to share these details for this service request.");
+      setError("Please confirm that you agree to save these details on this device.");
+      return;
+    }
+    const digits = phone.replace(/\\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      setError("Please enter a valid phone number.");
       return;
     }
     setLoading(true);
-    try {
-      const response = await fetch("/api/bookings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerName, phone, bikeModel, service, notes })
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.message || "Request could not be saved.");
-      setBookingCode(data.booking.booking_code);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    const booking: BookingRecord = {
+      booking_code: "JMD-" + Date.now().toString().slice(-8),
+      customer_name: customerName.trim(),
+      phone: phone.trim(),
+      bike_model: bikeModel.trim(),
+      service_required: service,
+      notes: notes.trim(),
+      created_at: new Date().toLocaleString("en-IN"),
+      status: "New"
+    };
+    setBookings((current) => [booking, ...current]);
+    setBookingCode(booking.booking_code);
+    setLoading(false);
+  }
+
+  function updateBookingStatus(code: string, status: BookingStatus) {
+    setBookings((current) => current.map((booking) => booking.booking_code === code ? { ...booking, status } : booking));
   }
 
   function closeBooking() {
@@ -86,6 +121,9 @@ export default function Home() {
   }
 
   const activeRole = roleCopy[role];
+  const newCount = bookings.filter((booking) => booking.status === "New").length;
+  const activeCount = bookings.filter((booking) => booking.status === "In progress").length;
+  const completedCount = bookings.filter((booking) => booking.status === "Completed").length;
 
   return (
     <main className="min-h-screen overflow-hidden bg-[#08090b] text-white">
@@ -197,6 +235,10 @@ export default function Home() {
                 <div className="mt-8 space-y-3">
                   {activeRole.points.map((point) => <div key={point} className="flex items-center gap-3 border-b border-white/[.07] pb-3 text-sm text-zinc-300"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#d7a75b]/10 text-[#d7a75b]"><Check size={13} /></span>{point}</div>)}
                 </div>
+                {(role === "Owner" || role === "Mechanic") && <div className="mt-8 rounded-xl border border-white/10 bg-black/20 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold text-white">Local service queue</p><p className="mt-1 text-[10px] text-zinc-500">{bookings.length} requests · {newCount} new · {activeCount} in progress · {completedCount} completed</p></div><button onClick={() => setBookingOpen(true)} className="text-xs font-bold text-[#e6bd7b]">Add request +</button></div>
+                  {bookings.length === 0 ? <p className="mt-4 text-xs text-zinc-500">No requests saved on this device yet.</p> : <div className="mt-4 space-y-2">{bookings.slice(0, 8).map((booking) => <div key={booking.booking_code} className="flex flex-col gap-2 rounded-lg border border-white/[.07] bg-white/[.025] p-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-[10px] font-bold text-[#e6bd7b]">{booking.booking_code} <span className="ml-2 text-zinc-500">{booking.status}</span></p><p className="mt-1 text-xs font-semibold text-zinc-200">{booking.customer_name} · {booking.bike_model}</p><p className="mt-1 text-[10px] text-zinc-500">{booking.service_required} · {booking.phone}</p></div><label className="text-[9px] text-zinc-500">UPDATE STATUS<select value={booking.status} onChange={(e) => updateBookingStatus(booking.booking_code, e.target.value as BookingStatus)} className="mt-1 block rounded-md border border-white/10 bg-[#17191c] px-2 py-2 text-[10px] text-white"><option>New</option><option>In progress</option><option>Completed</option></select></label></div>)}</div>}
+                </div>}
                 <div className="mt-8 rounded-xl border border-[#d7a75b]/15 bg-[#d7a75b]/[.05] p-4">
                   <div className="flex items-center gap-2 text-[#e6bd7b]"><ShieldCheck size={16} /><span className="text-xs font-bold">Access control is being built</span></div>
                   <p className="mt-2 text-xs leading-5 text-zinc-500">This is a design preview. Secure staff sign-in and role permissions are not enabled yet; no private customer records are shown here.</p>
@@ -242,7 +284,7 @@ export default function Home() {
             <p className="mt-5 text-[10px] font-bold tracking-[.2em] text-emerald-300">REQUEST SAVED</p>
             <h3 className="mt-2 text-2xl font-black">Your reference</h3>
             <p className="mt-4 rounded-xl border border-white/10 bg-black/30 px-4 py-4 font-mono text-lg tracking-wider text-[#e6bd7b]">{bookingCode}</p>
-            <p className="mt-5 text-xs leading-6 text-zinc-500">Your request is stored in the garage system. The garage has not been notified automatically yet, and your appointment is not confirmed. Keep this reference for follow-up.</p>
+            <p className="mt-5 text-xs leading-6 text-zinc-500">Your request is saved only in this browser on this device. The garage has not been notified, and your appointment is not confirmed. Keep this reference for follow-up.</p>
             <button onClick={closeBooking} className="button-primary mt-7 w-full justify-center">Close <Check size={16} /></button>
           </div> : <form onSubmit={submitBooking} className="space-y-4 p-6 sm:p-8">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -252,10 +294,10 @@ export default function Home() {
             <label className="form-label">Bike model<input required maxLength={120} value={bikeModel} onChange={(e) => setBikeModel(e.target.value)} className="form-input" placeholder="e.g. Hero Splendor Plus" /></label>
             <label className="form-label">Service required<select value={service} onChange={(e) => setService(e.target.value)} className="form-input"><option>Periodic servicing</option><option>Engine & performance</option><option>Brakes, tyres & safety</option><option>Electrical & battery</option><option>Other inspection</option></select></label>
             <label className="form-label">Additional details <span className="font-normal text-zinc-600">(optional)</span><textarea maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} className="form-input min-h-24 resize-y" placeholder="Describe the issue or preferred time..." /></label>
-            <label className="flex items-start gap-3 text-xs leading-5 text-zinc-500"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-[#d7a75b]" /><span>I agree to share these details with JAI MATA DI AUTO GARAGE for this service request.</span></label>
+            <label className="flex items-start gap-3 text-xs leading-5 text-zinc-500"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-[#d7a75b]" /><span>I agree to save these details in this browser on this device for this service request.</span></label>
             {error && <p role="alert" className="rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-xs text-red-300">{error}</p>}
             <button disabled={loading} type="submit" className="button-primary w-full justify-center disabled:cursor-wait disabled:opacity-60">{loading ? "Saving request..." : "Submit service request"} <ArrowUpRight size={16} /></button>
-            <p className="text-center text-[10px] leading-5 text-zinc-600">Your details are stored for this request. Automated WhatsApp/SMS notification and appointment confirmation are not connected yet.</p>
+            <p className="text-center text-[10px] leading-5 text-zinc-600">This demo saves request details only in this browser. No shared database, WhatsApp/SMS notification or appointment confirmation is connected.</p>
           </form>}
         </div>
       </div>}
