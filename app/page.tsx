@@ -84,7 +84,7 @@ export default function Home() {
       setError("Please confirm that you agree to save these details on this device.");
       return;
     }
-    const digits = phone.replace(/\\D/g, "");
+    const digits = phone.replace(/\D/g, "");
     if (digits.length < 10 || digits.length > 15) {
       setError("Please enter a valid phone number.");
       return;
